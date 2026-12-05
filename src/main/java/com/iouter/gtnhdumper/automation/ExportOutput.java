@@ -23,6 +23,8 @@ final class ExportOutput {
     private static final String[] REMOVED_FILES = { "gtorevein.json", "gtsmallorevein.json", "gtundergroundfluid.json",
         "tc4research.json", "quest.json", "questline.json", "structure-failures.json" };
     private static final String[] REMOVED_DIRECTORIES = { "structures", "nei-layouts" };
+    /** Directories a full refresh rebuilds. */
+    private static final String[] DATA_DIRECTORIES = { "recipes", "tc4thaumonomicon-assets", "books" };
 
     final Path runDirectory;
     final Path outputDirectory;
@@ -83,6 +85,8 @@ final class ExportOutput {
                 else if (task.equals("tc4thaumonomicon")) {
                     collectForDeletion(outputDirectory.resolve("tc4thaumonomicon.json"), false, deletionOrder);
                     collectForDeletion(outputDirectory.resolve("tc4thaumonomicon-assets"), true, deletionOrder);
+                } else if (task.equals("books")) {
+                    collectForDeletion(outputDirectory.resolve("books"), true, deletionOrder);
                 } else if (!task.equals("itemicon") && !task.equals("betterquesting"))
                     collectForDeletion(outputDirectory.resolve(task + ".json"), false, deletionOrder);
             }
@@ -93,8 +97,9 @@ final class ExportOutput {
         } else if (options.smoke) {
             collectForDeletion(outputDirectory.resolve("ticmaterial.json"), false, deletionOrder);
         } else {
-            collectForDeletion(outputDirectory.resolve("recipes"), true, deletionOrder);
-            collectForDeletion(outputDirectory.resolve("tc4thaumonomicon-assets"), true, deletionOrder);
+            for (String name : DATA_DIRECTORIES) {
+                collectForDeletion(outputDirectory.resolve(name), true, deletionOrder);
+            }
             for (String name : DATA_FILES) {
                 collectForDeletion(outputDirectory.resolve(name), false, deletionOrder);
             }

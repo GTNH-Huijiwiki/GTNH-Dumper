@@ -43,6 +43,16 @@ public final class ThaumonomiconAssets {
             .normalize();
     }
 
+    private ThaumonomiconAssets(Path root) {
+        this.root = root.toAbsolutePath()
+            .normalize();
+    }
+
+    /** The same copier writing into another directory (the book export's images). */
+    public static ThaumonomiconAssets into(File directory) {
+        return new ThaumonomiconAssets(directory.toPath());
+    }
+
     public static String id(ResourceLocation location) {
         return location == null ? null : location.getResourceDomain() + ":" + location.getResourcePath();
     }

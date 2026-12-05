@@ -348,7 +348,7 @@ EOH 等自定义配方及其他无法确定该标志的配方省略此字段，�
 ```
 
 可用的任务名：`itemicon`、`advitempanel`、`recipes`、`oreDictionary`、`fluid`、`gtmaterial`、`gtnhdimension`、
-`ticmaterial`、`tc4thaumonomicon`、`betterquesting`（任务书源文件）、`biomes`、`achievements`、`entities`、`entityimages`。写错名字会在开始前报错并列出可用名字。
+`ticmaterial`、`tc4thaumonomicon`、`betterquesting`（任务书源文件）、`biomes`、`achievements`、`books`、`entities`、`entityimages`。写错名字会在开始前报错并列出可用名字。
 
 - 图标只在列出 `itemicon` 时导出，此时不看 `noImages`。
 - 配方物品扫描（约 2～3 分钟）只在列出 `itemicon` 或 `advitempanel` 时运行，其他任务不需要它。
@@ -457,6 +457,30 @@ GT 按机器编号缓存库存模型，而奖杯用跳过遮挡面的方块渲�
   - `bookOfBiomesExtended`（`witchery:bookbiomes2`，扩展版）：分节（BiomeDictionary 类型）与每页的群系、降雨、温度、降雪、打雷四行。
 
 按 Mod 导出时跳过（群系属于整个整合包）。
+
+## 游戏内书籍
+
+全量自动导出（及 `tasks` 中的 `books`）把装了对应模组的书写到 `books/`：`botania.json`、`witchery.json`、
+`opencomputers.json`，页面引用的插图在 `books/assets/<domain>/<path>`，检查结果在 `books/report.json`。
+当前语言与英文各一份。每个文件是 `{"books": [...]}`，一本书为 `id`、打开它的物品 `item`、`name`、`categories`、
+`entries`（`key`、`category`、`title`、`pages`）；没有内容的字段不写，格式代码与书内链接原样保留，
+物品写法与配方物品相同（`key`，有 NBT 时带 `nbt`）。某本书一页都读不到时任务失败。
+
+- **植物魔法辞典**（`botania`）：按书里的排序读辞典注册表。页面有 `type`、`text`、配方页的产物 `items`、插图 `image`、
+  生物 `entity`、多方块的 `materials` 与 `structure`。条目的 `displayItems` 是页面展示的物品，`linkedItems` 是游戏里
+  另外会打开这一条的物品。
+- **巫术**：除两本生态之书（在 `biomes` 里）外的九本。七本界面书一页一条；符号书按玩家已学过的符号过滤页面，
+  因此直接遍历符号注册表。《女巫的药剂》与《不朽者观察录》按书的标记文本一页一条，从目录沿链接排序，模板另列 `templates`；
+  `displayItems` 取页面上写出的物品和模板的产物。草药学的植物页只有文字与图片。
+- **开放式电脑手册**（`opencomputers`，以及 Computronics 增加的页面 `computronics`）：每个 Markdown 文件一条，
+  经资源管理器读取（资源包覆盖生效），`redirect` 页只记目标。`linkedItems` 是按手册键会打开这一页的物品。
+
+按 Mod 导出时跳过。
+
+## AE2 在世界中的合成
+
+这个 NEI 分类不是模板配方处理器，注册的实例是空的，导出时对每个 AE2 物品查询一次。记录为产物 `outputItems`、
+空的 `inputItems`、界面上的说明 `description` 与 `descriptionEnglish`；出现哪些物品取决于 AE2 的配置开关。
 
 ## 维度生物群系
 

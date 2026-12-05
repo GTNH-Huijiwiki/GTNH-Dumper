@@ -160,6 +160,8 @@ public class RecipesDumper extends FilteredDataDumper {
         }
         String source = recipeHandler.getClass()
             .getName();
+        if (source.equals(com.iouter.gtnhdumper.common.recipe.AE2WorldCraftingHandlerRecipe.HANDLER))
+            return new com.iouter.gtnhdumper.common.recipe.AE2WorldCraftingHandlerRecipe(recipeHandler);
         if (source.startsWith("crazypants.enderio.nei.") || source.equals("codechicken.nei.recipe.FuelRecipeHandler")
             || source.equals("forestry.factory.recipes.nei.NEIHandlerMoistener")
             || source.equals("forestry.factory.recipes.nei.NEIHandlerSqueezer")

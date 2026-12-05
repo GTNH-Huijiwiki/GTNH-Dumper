@@ -694,6 +694,13 @@ public final class ExportSession {
                 "achievements",
                 () -> com.iouter.gtnhdumper.common.utils.AchievementExport
                     .write(new File(output, "achievements.json"))));
+        if (com.iouter.gtnhdumper.common.utils.books.BookExport.available()) {
+            if (filter.isActive()) skipped.put("books", "Books are exported for the whole pack");
+            else tasks.add(
+                new ExportTask(
+                    "books",
+                    () -> com.iouter.gtnhdumper.common.utils.books.BookExport.write(new File(output, "books"))));
+        }
         if (filter.isActive()) skipped.put("entities", "Entities belong to the whole pack");
         else tasks.add(
             new ExportTask(
