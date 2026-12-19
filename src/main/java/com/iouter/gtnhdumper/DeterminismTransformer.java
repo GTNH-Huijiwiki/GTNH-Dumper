@@ -1,5 +1,9 @@
 package com.iouter.gtnhdumper;
 
+import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -7,6 +11,7 @@ import java.util.Map;
 import java.util.Set;
 
 import net.minecraft.launchwrapper.IClassTransformer;
+import net.minecraft.launchwrapper.Launch;
 
 import org.apache.logging.log4j.LogManager;
 import org.objectweb.asm.ClassReader;
@@ -133,6 +138,35 @@ public final class DeterminismTransformer implements IClassTransformer {
             "gregtech.common.render.items.GlitchEffectRenderer",
             "gregtech.common.render.items.GlitchEffectMetaItemRenderer"));
 
+    /**
+     * Classes that switch to Christmas, Halloween and other seasonal looks by the date. While exporting they see the
+     * day of the 2.9.2 export, a day without any event. They decide while the mods load, before the export has
+     * started, so the export is recognised by its request file instead of by the frozen clock.
+     */
+    static final Set<String> CALENDAR_CLASSES = new HashSet<>(
+        Arrays.asList(
+            "vazkii.botania.client.core.proxy.ClientProxy",
+            "thaumicboots.main.utils.CalendarHelper",
+            "com.arc.bloodarsenal.common.BloodArsenal",
+            "mods.railcraft.common.modules.ModuleSeasonal",
+            "com.darkona.adventurebackpack.init.ModDates",
+            "cofh.lib.util.helpers.HolidayHelper",
+            "chylex.hee.proxy.ModClientProxy",
+            "flaxbeard.thaumicexploration.client.render.TileEntityBoundChestRender"));
+
+    /** {@code System} property read by {@code IconRenderClock.calendar()}. */
+    public static final String PIN_CALENDAR = "gtnhdumper.pinCalendar";
+
+    static {
+        // The session switches "enabled" off once it has read the request, so the file alone proves nothing.
+        File home = Launch.minecraftHome != null ? Launch.minecraftHome : new File(System.getProperty("user.dir"));
+        try {
+            File request = new File(home, "config/gtnhdumper-autorun.json");
+            if (request.isFile() && new String(Files.readAllBytes(request.toPath()), StandardCharsets.UTF_8)
+                .matches("(?s).*\"enabled\"\\s*:\\s*true.*")) System.setProperty(PIN_CALENDAR, "true");
+        } catch (IOException ignored) {}
+    }
+
     /** Classes whose icon is a random mix: they draw from a stream that restarts before each render. */
     static final Set<String> SEQUENCE_CLASSES = new HashSet<>(
         Arrays.asList("twilightforest.block.BlockTFTowerTranslucent"));
@@ -172,7 +206,8 @@ public final class DeterminismTransformer implements IClassTransformer {
             || SORTED_SET_CLASSES.contains(className)
             || SEQUENCE_CLASSES.contains(className)
             || SEEDED_CLASSES.contains(className)
-            || GLITCH_CLASSES.contains(className);
+            || GLITCH_CLASSES.contains(className)
+            || CALENDAR_CLASSES.contains(className);
     }
 
     /**
@@ -186,6 +221,7 @@ public final class DeterminismTransformer implements IClassTransformer {
         boolean sequence = SEQUENCE_CLASSES.contains(className);
         boolean seeded = SEEDED_CLASSES.contains(className);
         boolean glitch = GLITCH_CLASSES.contains(className);
+        boolean calendar = CALENDAR_CLASSES.contains(className);
         int rewritten = 0;
         for (MethodNode method : node.methods) {
             if (className.equals(STARFIELD_SHADER) && method.name.equals("use") && method.desc.equals("()V")) {
@@ -208,6 +244,10 @@ public final class DeterminismTransformer implements IClassTransformer {
                         rewritten++;
                     } else if (clock && isServerTickCount(call)) {
                         insn = passThrough(method, insn, "frozenLong", "(J)J");
+                        rewritten++;
+                    } else if (calendar && isCalendarNow(call)) {
+                        call.owner = CLOCK;
+                        call.name = "calendar";
                         rewritten++;
                     } else if (sortedSets && isBiMapView(call)) {
                         MethodInsnNode sort = new MethodInsnNode(
@@ -280,6 +320,12 @@ public final class DeterminismTransformer implements IClassTransformer {
         if (target == null) return false;
         toStatic(call, target, "java/util/Random");
         return true;
+    }
+
+    private static boolean isCalendarNow(MethodInsnNode call) {
+        return call.getOpcode() == Opcodes.INVOKESTATIC && call.owner.equals("java/util/Calendar")
+            && call.name.equals("getInstance")
+            && call.desc.equals("()Ljava/util/Calendar;");
     }
 
     private static boolean redirectGlitch(MethodInsnNode call) {
