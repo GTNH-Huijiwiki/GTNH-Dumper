@@ -11,7 +11,8 @@ import java.nio.file.attribute.BasicFileAttributes;
 
 /**
  * Copies the quest book sources into the export, so the tool chain reads quests from the same snapshot as the other
- * data: {@code config/betterquesting/DefaultQuests/} and the quest translations in
+ * data: {@code config/betterquesting/DefaultQuests/} (older packs) or the single file
+ * {@code config/betterquesting/DefaultQuests.json.gz} (2.9.3 and later), and the quest translations in
  * {@code config/txloader/forceload/betterquesting/lang/}.
  */
 public final class BetterQuestingFiles {
@@ -23,11 +24,22 @@ public final class BetterQuestingFiles {
         Path config = gameDirectory.toPath()
             .resolve("config");
         Path quests = config.resolve("betterquesting/DefaultQuests");
-        if (!Files.isDirectory(quests)) throw new IOException("Missing quest book: " + quests);
+        Path packed = config.resolve("betterquesting/DefaultQuests.json.gz");
+        boolean folder = Files.isDirectory(quests);
+        if (!folder && !Files.isRegularFile(packed)) {
+            throw new IOException("Missing quest book: " + quests + " or " + packed);
+        }
         Path target = output.toPath()
             .resolve("betterquesting");
         delete(target);
-        int copied = copyTree(quests, target.resolve("DefaultQuests"));
+        int copied;
+        if (folder) {
+            copied = copyTree(quests, target.resolve("DefaultQuests"));
+        } else {
+            Files.createDirectories(target);
+            Files.copy(packed, target.resolve("DefaultQuests.json.gz"), StandardCopyOption.REPLACE_EXISTING);
+            copied = 1;
+        }
         Path lang = config.resolve("txloader/forceload/betterquesting/lang");
         if (Files.isDirectory(lang)) copied += copyTree(lang, target.resolve("lang"));
         return copied;
