@@ -19,6 +19,7 @@ import java.util.Set;
 
 import net.minecraft.block.Block;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.OpenGlHelper;
 import net.minecraft.client.renderer.RenderBlocks;
 import net.minecraft.client.renderer.RenderHelper;
 import net.minecraft.client.renderer.entity.RenderItem;
@@ -564,6 +565,9 @@ public class ItemIconDumper extends WikiDumper {
             GLStateManager.glMatrixMode(GL11.GL_MODELVIEW);
             if (screenDistance) GLStateManager.glTranslated(0, 0, -2000);
             RenderHelper.enableGUIStandardItemLighting();
+            // Renderers that draw entities (trophies, the obelisks' floating item) take the light-map coordinates left
+            // by whatever was drawn last; the inventory screen shows them fully lit, so every icon starts from there.
+            OpenGlHelper.setLightmapTextureCoords(OpenGlHelper.lightmapTexUnit, 240f, 240f);
             GLStateManager.enableRescaleNormal();
             GLStateManager.enableColorMaterial();
             GLStateManager.enableLighting();
@@ -572,6 +576,7 @@ public class ItemIconDumper extends WikiDumper {
             itemRenderer.renderItemAndEffectIntoGUI(minecraft.fontRenderer, minecraft.renderEngine, itemStack, 0, 0);
         } finally {
             if (restoreCull) GLStateManager.enableCull();
+            GLStateManager.glDepthFunc(GL11.GL_LEQUAL);
             GLStateManager.disableLighting();
             RenderHelper.disableStandardItemLighting();
             GLStateManager.glMatrixMode(GL11.GL_PROJECTION);
@@ -877,8 +882,11 @@ public class ItemIconDumper extends WikiDumper {
             frameFbo.restoreTexture();
         }
         saveStill(staticName, still);
-        saveStrip(itemStack, frames, dynamicName);
-        pixelAnimations.put(staticName, false);
+        // An obelisk without a floating item does not turn.
+        if (!deduplicateByPixel(frames)) {
+            saveStrip(itemStack, frames, dynamicName);
+            pixelAnimations.put(staticName, false);
+        }
         frameFbo.restoreTexture();
     }
 

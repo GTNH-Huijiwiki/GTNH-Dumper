@@ -1,6 +1,8 @@
 package com.iouter.gtnhdumper.common.dumper;
 
 import net.minecraft.item.ItemStack;
+import net.minecraftforge.client.IItemRenderer;
+import net.minecraftforge.client.MinecraftForgeClient;
 
 import cpw.mods.fml.common.registry.GameData;
 
@@ -11,6 +13,10 @@ final class ItemIconRenderProfile {
     // Unlabelled tesseract edges repeat every six seconds. Wide-line triangles must survive front-face culling.
     private static final ItemIconRenderProfile TESSERACT = new ItemIconRenderProfile(new Sampling(120, 64, 50), true);
 
+    /** EnderIO's obelisks turn their floating item once in 2 pi / 0.05 ticks, about 126. */
+    private static final ItemIconRenderProfile OBELISK = new ItemIconRenderProfile(new Sampling(126, 256, 50), false);
+    private static final String OBELISK_RENDERER = "crazypants.enderio.machine.obelisk.ObeliskSpecialRenderer";
+
     final Sampling sampling;
     final boolean disableCull;
 
@@ -20,10 +26,18 @@ final class ItemIconRenderProfile {
     }
 
     static ItemIconRenderProfile forStack(ItemStack stack) {
-        return select(
+        ItemIconRenderProfile profile = select(
             GameData.getItemRegistry()
                 .getNameForObject(stack.getItem()),
             stack.getItemDamage());
+        if (profile != DEFAULT) return profile;
+        IItemRenderer renderer = MinecraftForgeClient.getItemRenderer(stack, IItemRenderer.ItemRenderType.INVENTORY);
+        return renderer != null && isObeliskRenderer(renderer.getClass()) ? OBELISK : DEFAULT;
+    }
+
+    private static boolean isObeliskRenderer(Class<?> type) {
+        for (; type != null; type = type.getSuperclass()) if (OBELISK_RENDERER.equals(type.getName())) return true;
+        return false;
     }
 
     static ItemIconRenderProfile select(String registryName, int damage) {

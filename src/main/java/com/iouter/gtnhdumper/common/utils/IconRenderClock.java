@@ -263,6 +263,20 @@ public final class IconRenderClock {
      */
     public static void starfieldDrawn() {
         starfieldDrawn = true;
+        // Avaritia 1.101 keeps the depth test on and draws its overlay at the icon's own depth; the fixed export
+        // camera then loses that comparison, so the overlay is let through. ItemIconDumper restores the function.
+        if (frozen) GLStateManager.glDepthFunc(GL11.GL_ALWAYS);
+    }
+
+    /**
+     * {@code Calendar.getInstance()} for the mods that pick seasonal textures by the date: during an export it is the
+     * day of the 2.9.2 export, so the icons show the everyday look whatever day the export runs on.
+     */
+    public static java.util.Calendar calendar() {
+        java.util.Calendar calendar = java.util.Calendar.getInstance();
+        if (Boolean.getBoolean(com.iouter.gtnhdumper.DeterminismTransformer.PIN_CALENDAR))
+            calendar.set(2026, java.util.Calendar.NOVEMBER, 26, 12, 0, 0);
+        return calendar;
     }
 
     /** Whether the star field was drawn since the last call. */
@@ -314,7 +328,8 @@ public final class IconRenderClock {
 
     /** As {@link #frozenTicks}, for a counter kept as a {@code long}. */
     public static long frozenLong(long ticks) {
-        return isTimeFrozen() ? WORLD_TIME : ticks;
+        // A frame sampled at a clock offset sees the ticks that offset covers: EnderIO's obelisks turn by them.
+        return isTimeFrozen() ? WORLD_TIME + clockOffset / 50 : ticks;
     }
 
     /** The moment a renderer last drew something: now, so that no time has passed since. */
