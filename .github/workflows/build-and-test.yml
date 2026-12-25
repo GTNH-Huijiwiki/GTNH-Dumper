@@ -6,9 +6,20 @@ on:
   push:
     branches: [master, main]
 
+# 共享工作流的链接检查任务声明了写权限。本仓库默认只给只读，这里不放开的话，
+# 即使该任务不运行，GitHub 也会在启动阶段拒绝整个工作流。
+permissions:
+  actions: read
+  contents: read
+  packages: read
+  pull-requests: write
+  statuses: write
+
 jobs:
   build-and-test:
     uses: GTNewHorizons/GTNH-Actions-Workflows/.github/workflows/build-and-test.yml@master
     secrets: inherit
     with:
       client-only: true
+      # 链接检查针对整合包内的模组，本工具不随整合包分发。
+      disable-linkage-check: true
