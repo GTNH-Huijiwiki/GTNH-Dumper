@@ -215,6 +215,12 @@ public class RecipesDumper extends FilteredDataDumper {
             com.iouter.gtnhdumper.common.utils.QuestItems.capture();
             com.iouter.gtnhdumper.common.utils.ScanTiming.add("questItems", null, System.nanoTime() - questStart);
         }
+        // 研究图标与扫描物品常是 NEI 不列出的状态（未充电的电动工具、只当图标用的占位物品），同样补扫。
+        if (com.iouter.gtnhdumper.CommonProxy.isTCLoaded) {
+            long researchStart = System.nanoTime();
+            com.iouter.gtnhdumper.common.utils.ResearchItems.capture();
+            com.iouter.gtnhdumper.common.utils.ScanTiming.add("researchItems", null, System.nanoTime() - researchStart);
+        }
         // Recipe pages leave out disabled bee species, whose combs are registered items all the same.
         if (com.iouter.gtnhdumper.CommonProxy.isFRLoaded) {
             try {
