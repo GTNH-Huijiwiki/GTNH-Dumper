@@ -43,6 +43,7 @@ final class ExportOptions {
             "dimensionbiomes",
             "achievements",
             "books",
+            "ocapi",
             "entities",
             "bees",
             "entityimages"));

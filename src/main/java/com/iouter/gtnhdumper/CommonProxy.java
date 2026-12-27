@@ -3,6 +3,7 @@ package com.iouter.gtnhdumper;
 import com.iouter.gtnhdumper.common.utils.KeySimulator;
 
 import cpw.mods.fml.common.Loader;
+import cpw.mods.fml.common.discovery.ASMDataTable;
 import cpw.mods.fml.common.event.FMLInitializationEvent;
 import cpw.mods.fml.common.event.FMLPostInitializationEvent;
 import cpw.mods.fml.common.event.FMLPreInitializationEvent;
@@ -13,6 +14,9 @@ import cpw.mods.fml.common.event.FMLServerStoppedEvent;
 import cpw.mods.fml.common.event.FMLServerStoppingEvent;
 
 public class CommonProxy {
+
+    /** Forge's annotation index of all mod classes, only handed out during pre-initialization. */
+    public static ASMDataTable asmData;
 
     public static boolean isGTLoaded = Loader.isModLoaded("gregtech");
     public static boolean isTiCLoaded = Loader.isModLoaded("TConstruct");
@@ -30,6 +34,7 @@ public class CommonProxy {
     // preInit "Run before anything else. Read your config, create blocks, items,
     // etc, and register them with the GameRegistry."
     public void preInit(FMLPreInitializationEvent event) {
+        asmData = event.getAsmData();
         GTNHDumper.info(Tags.MODNAME + ": time for dump data");
     }
 
