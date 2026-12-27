@@ -54,6 +54,27 @@ NEI 中的虚拟地点不一定有独立的实际维度。
 
 本项仍不支持按 Mod 筛选。运行 `gradlew checkDimensionExport` 可检查维度匹配、未初始化字段、异常隔离和星系结构。
 
+## 开放式电脑接口（`ocapi`）
+
+装有 OpenComputers 时导出 `ocapi.json`：游戏里的组件、组件上的函数、`@Callback` 的英文原文和指纹。只在自动导出里可用，
+`.\scripts\export.ps1 ocapi` 单独跑；它在导出用的超平坦世界里放置方块、为卡和升级创建环境。
+
+| 字段 | 内容 |
+|---|---|
+| `methods` | 键为 `实现所在类#Lua函数名`。值含 `doc`、`docHash`、`codeHash`、`direct`、`limit`、`getter`、`setter`、`mod`、`forwarders` |
+| `components` | `name`、`class`、`kind`（`item` 卡与升级、`block` 方块自身、`adapter` 适配器读到的方块、`device` 无人机等设备本身）、`hosts`、`providers`、`methods`（函数名到 `methods` 的键）；适配器合并出的组件另有 `environments` |
+| `values` | 函数返回对象（文件句柄、TCP 连接等）上的函数 |
+| `problems` | 放不下、创建失败、没有组件引用到的函数（`uncovered`，模组未装标 `loadable: false`，驱动未注册标 `registered: false`）、没匹配到方块的驱动（`unusedDriver`）等 |
+
+- Scala trait 的函数在每个实现类里只有一行转发，主键和指纹取 trait 里的实现，`forwarders` 列出转发类。
+- `docHash`、`codeHash` 是 SHA-1 的前 12 位。`codeHash` 覆盖方法指令和它创建的闭包，不含行号；它调用的其他方法改了检测不到。
+- 开放式电脑及 Computronics、OpenSecurity、OpenPrinter 的方块全部放置；随后放置其余所有带方块实体的方块变体和全部 AE2
+  线缆部件（以 NEI 物品列表为准），所以 `providers` 是完整清单而不是代表。需要底座、点击面或特定状态才能成型的方块列在
+  `src/main/resources/assets/gtnhdumper/ocapi_blocks.json`：`key` 为注册名加 meta，`on` 表示先放的底座，
+  `face` 是在底座上点击的面，`all` 放置该注册名的全部变体，`blockMeta` 直接指定方块状态（如成型后才有方块实体的多方块部件）。漏掉的驱动在 `problems` 里表现为 `unusedDriver`，按此补清单。
+- 卡和升级在虚拟宿主上创建环境；机器人、单片机、无人机三种宿主用真实的方块和实体，因为部分驱动只认这些类。
+- 窗口失去焦点时内置服务端可能停在暂停状态，导出会自行复位暂停标记，期间每 10 秒在进度里报告一次。
+
 ## 世界生成战利品
 
 NEI Custom Diagram 的“世界生成战利品”图表导出为配方，文件为 `recipes/neicustomdiagram/worldgenloot_null.json`，
@@ -351,7 +372,7 @@ EOH 等自定义配方及其他无法确定该标志的配方省略此字段，�
 ```
 
 可用的任务名：`itemicon`、`advitempanel`、`recipes`、`oreDictionary`、`fluid`、`gtmaterial`、`gtnhdimension`、
-`ticmaterial`、`tc4thaumonomicon`、`betterquesting`（任务书源文件）、`biomes`、`achievements`、`books`、`entities`、`entityimages`。写错名字会在开始前报错并列出可用名字。
+`ticmaterial`、`tc4thaumonomicon`、`betterquesting`（任务书源文件）、`biomes`、`achievements`、`books`、`ocapi`、`entities`、`entityimages`。写错名字会在开始前报错并列出可用名字。
 
 - 图标只在列出 `itemicon` 时导出，此时不看 `noImages`。
 - 配方物品扫描（约 2～3 分钟）只在列出 `itemicon` 或 `advitempanel` 时运行，其他任务不需要它。

@@ -16,6 +16,10 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -60,6 +64,7 @@ import cpw.mods.fml.common.FMLCommonHandler;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.common.gameevent.TickEvent;
 import cpw.mods.fml.common.registry.GameRegistry;
+import cpw.mods.fml.relauncher.ReflectionHelper;
 import thaumcraft.api.ThaumcraftApiHelper;
 import thaumcraft.api.research.ResearchCategories;
 import thaumcraft.api.research.ResearchCategoryList;
@@ -100,6 +105,13 @@ public final class ExportSession {
     private final Map<String, Long> taskMillis = new LinkedHashMap<>();
     private final AtomicInteger loggedErrors = new AtomicInteger();
     private final long deadline = System.currentTimeMillis() + 7200000L;
+    private volatile FutureTask<Void> serverJob;
+    /** The task waiting for the server thread, with its job; null while no such task runs. */
+    private ExportTask serverExport;
+    private FutureTask<Void> serverResult;
+    private long taskStarted;
+    private long nextServerReport;
+    private int errorsBefore;
     private volatile boolean prepared;
     private volatile Throwable preparationError;
     private boolean preparationStarted;
@@ -366,6 +378,11 @@ public final class ExportSession {
     /** Server-side cheat book use preserves Thaumcraft's normal research completion behavior. */
     @SubscribeEvent
     public void serverTick(TickEvent.ServerTickEvent event) {
+        FutureTask<Void> job = serverJob;
+        if (job != null && event.phase == TickEvent.Phase.END) {
+            serverJob = null;
+            job.run();
+        }
         if (event.phase != TickEvent.Phase.END || finished || preparationStarted || !stage.equals("WAIT_WORLD")) return;
         MinecraftServer server = MinecraftServer.getServer();
         if (server == null || server.getConfigurationManager().playerEntityList.isEmpty()) return;
@@ -472,31 +489,39 @@ public final class ExportSession {
                     options.researchOnly ? "World prepared; research registry is ready"
                         : "World prepared; NEI and research are ready");
             }
+            if (serverExport != null) {
+                pollServerTask(mc);
+                return;
+            }
             if (nextTask < tasks.size()) {
                 ExportTask task = tasks.get(nextTask);
                 nextTask++;
                 status("EXPORTING", task.name);
-                int before = loggedErrors.get();
-                long started = System.nanoTime();
+                errorsBefore = loggedErrors.get();
+                taskStarted = System.nanoTime();
                 exporting = true;
+                if (task.onServerThread) {
+                    // The client must keep ticking: a paused integrated server only resumes once the client has
+                    // closed the pause screen, so waiting here for the server thread would deadlock.
+                    serverResult = new FutureTask<>(() -> {
+                        task.action.run();
+                        return null;
+                    });
+                    serverExport = task;
+                    nextServerReport = System.currentTimeMillis() + 10000L;
+                    serverJob = serverResult;
+                    return;
+                }
                 // Dimension probing generates terrain and may time itself; everything else exports with a pinned clock.
                 if (!task.name.equals("dimensionbiomes")) IconRenderClock.freezeTime();
                 IconRenderClock.reseedSharedRandom(task.name.hashCode());
+                Throwable failure = null;
                 try {
                     task.action.run();
-                    if (loggedErrors.get() != before)
-                        throw new IllegalStateException("Dumper logged errors in " + task.name);
-                    completed.add(task.name);
                 } catch (Exception | LinkageError error) {
-                    // Tasks write separate outputs. Keep later diagnostics/material dumps, but fail the run overall.
-                    failed.add("Automated export task failed: " + task.name + ": " + error);
-                    GTNHDumper.LOG.error("Automated export task failed: " + task.name, error);
-                } finally {
-                    exporting = false;
-                    IconRenderClock.releaseTime();
-                    taskMillis.put(task.name, (System.nanoTime() - started) / 1000000L);
+                    failure = error;
                 }
-                status("EXPORTING", (completed.contains(task.name) ? "Finished " : "Failed ") + task.name);
+                endTask(task, failure);
                 return;
             }
             finish(mc);
@@ -510,6 +535,74 @@ public final class ExportSession {
             }
             finish(mc);
         }
+    }
+
+    private void pollServerTask(Minecraft mc) throws IOException, InterruptedException {
+        Throwable failure = null;
+        if (!serverResult.isDone()) {
+            if (System.nanoTime() - taskStarted < TimeUnit.MINUTES.toNanos(10)) {
+                if (System.currentTimeMillis() >= nextServerReport) {
+                    nextServerReport = System.currentTimeMillis() + 10000L;
+                    // A paused server does not run the job; say what keeps it paused.
+                    status(
+                        "EXPORTING",
+                        serverExport.name + " waiting for the server thread: paused="
+                            + mc.isGamePaused()
+                            + ", screen="
+                            + mc.currentScreen);
+                }
+                // The flag is only recomputed with rendered frames: an unfocused window can leave it set after the
+                // pause screen has closed, and the server would stay paused until someone touches the game.
+                if (mc.currentScreen == null && mc.isGamePaused()) {
+                    ReflectionHelper.setPrivateValue(Minecraft.class, mc, false, "isGamePaused", "field_71445_n");
+                }
+                return;
+            }
+            serverJob = null;
+            serverResult.cancel(false);
+            failure = new TimeoutException("The server thread did not finish " + serverExport.name);
+            GTNHDumper.LOG.warn("Client screen at timeout: {}", mc.currentScreen);
+            logServerThread();
+        } else {
+            try {
+                serverResult.get();
+            } catch (ExecutionException error) {
+                failure = error.getCause();
+            }
+        }
+        ExportTask task = serverExport;
+        serverExport = null;
+        serverResult = null;
+        endTask(task, failure);
+    }
+
+    private static void logServerThread() {
+        for (Map.Entry<Thread, StackTraceElement[]> entry : Thread.getAllStackTraces()
+            .entrySet()) {
+            if (!entry.getKey()
+                .getName()
+                .equals("Server thread")) continue;
+            Throwable trace = new Throwable(
+                "Server thread, state " + entry.getKey()
+                    .getState());
+            trace.setStackTrace(entry.getValue());
+            GTNHDumper.LOG.warn("Server thread at timeout", trace);
+        }
+    }
+
+    /** Tasks write separate outputs. Keep later diagnostics/material dumps, but fail the run overall. */
+    private void endTask(ExportTask task, Throwable failure) throws IOException {
+        exporting = false;
+        IconRenderClock.releaseTime();
+        if (failure == null && loggedErrors.get() != errorsBefore)
+            failure = new IllegalStateException("Dumper logged errors in " + task.name);
+        if (failure == null) completed.add(task.name);
+        else {
+            failed.add("Automated export task failed: " + task.name + ": " + failure);
+            GTNHDumper.LOG.error("Automated export task failed: " + task.name, failure);
+        }
+        taskMillis.put(task.name, (System.nanoTime() - taskStarted) / 1000000L);
+        status("EXPORTING", (failure == null ? "Finished " : "Failed ") + task.name);
     }
 
     private void finish(Minecraft mc) {
@@ -701,6 +794,10 @@ public final class ExportSession {
                     "books",
                     () -> com.iouter.gtnhdumper.common.utils.books.BookExport.write(new File(output, "books"))));
         }
+        if (cpw.mods.fml.common.Loader.isModLoaded("OpenComputers")) {
+            if (filter.isActive()) skipped.put("ocapi", "Components belong to the whole pack");
+            else tasks.add(new ExportTask("ocapi", this::writeOcApi, true));
+        }
         if (filter.isActive()) skipped.put("entities", "Entities belong to the whole pack");
         else tasks.add(
             new ExportTask(
@@ -722,6 +819,13 @@ public final class ExportSession {
                 "entityimages",
                 () -> com.iouter.gtnhdumper.common.utils.EntityImages.write(output, options.entities)));
         if (!options.tasks.isEmpty()) keepSelectedTasks();
+    }
+
+    private void writeOcApi() throws Exception {
+        com.iouter.gtnhdumper.common.utils.ocapi.OcApiExport.write(
+            new File(output, "ocapi.json"),
+            (EntityPlayerMP) MinecraftServer.getServer()
+                .getConfigurationManager().playerEntityList.get(0));
     }
 
     /** Partial export: keep the requested tasks; the item scan only when items are enumerated. */
@@ -811,10 +915,17 @@ public final class ExportSession {
 
         private final String name;
         private final ExportAction action;
+        /** Runs on the integrated server thread, for tasks that change the world. */
+        private final boolean onServerThread;
 
         private ExportTask(String name, ExportAction action) {
+            this(name, action, false);
+        }
+
+        private ExportTask(String name, ExportAction action, boolean onServerThread) {
             this.name = name;
             this.action = action;
+            this.onServerThread = onServerThread;
         }
     }
 }
