@@ -75,6 +75,39 @@ NEI 中的虚拟地点不一定有独立的实际维度。
 - 卡和升级在虚拟宿主上创建环境；机器人、单片机、无人机三种宿主用真实的方块和实体，因为部分驱动只认这些类。
 - 窗口失去焦点时内置服务端可能停在暂停状态，导出会自行复位暂停标记，期间每 10 秒在进度里报告一次。
 
+## 图形用户界面（`guis`）
+
+`guis` 任务在导出世界里放置机器并右键打开界面，截取透明底的界面图，同时记录热区提示和按钮的各档状态。
+它不在全量导出里，只有 `tasks` 中写了 `guis` 才运行。运行前在实例的 `.minecraft/config/gtnhdumper-guis.json` 写用例清单：
+
+```json
+{"gtMachines": {"multiblocksOnly": true, "states": true}}
+```
+
+```powershell
+.\scripts\export.ps1 guis -Separate
+```
+
+`gtMachines` 按 GregTech 机器物品生成用例：
+
+| 字段 | 含义 |
+|---|---|
+| `from` / `to` | 机器 ID 范围 |
+| `metas` | 只跑列出的 ID |
+| `skip` | 跳过的 ID |
+| `multiblocksOnly` | 只跑多方块 |
+| `states` | 逐个点击按钮，记录每一档的提示和图案（只支持 ModularUI 2 界面） |
+| `stride` | 每隔 n 台取一台，用于抽样 |
+| `settle` | 界面打开后等待的 tick 数，默认 12 |
+
+其他界面在 `cases` 中逐步编写，示例见 [scripts/gui-cases.sample.json](scripts/gui-cases.sample.json)。
+
+- 输出在 `guis/`：`guis.json`（每个界面的尺寸、槽位、按钮、提示和状态）、同内容逐行写出的 `guis.jsonl`、
+  各界面与按钮状态的 PNG，以及按资源路径保存的按钮原贴图 `textures/`。
+- 多方块按“已成型、待机”显示，不搭建结构，从结构读取的数值保持默认值。
+- 运行期间忽略游戏窗口里的键盘和鼠标输入；失败的用例在最后重跑一次。
+- 全部多方块并记录状态约需 50 分钟。
+
 ## 世界生成战利品
 
 NEI Custom Diagram 的“世界生成战利品”图表导出为配方，文件为 `recipes/neicustomdiagram/worldgenloot_null.json`，
@@ -372,7 +405,7 @@ EOH 等自定义配方及其他无法确定该标志的配方省略此字段，�
 ```
 
 可用的任务名：`itemicon`、`advitempanel`、`recipes`、`oreDictionary`、`fluid`、`gtmaterial`、`gtnhdimension`、
-`ticmaterial`、`tc4thaumonomicon`、`betterquesting`（任务书源文件）、`biomes`、`achievements`、`books`、`ocapi`、`entities`、`entityimages`。写错名字会在开始前报错并列出可用名字。
+`ticmaterial`、`tc4thaumonomicon`、`betterquesting`（任务书源文件）、`biomes`、`achievements`、`books`、`ocapi`、`guis`、`entities`、`entityimages`。写错名字会在开始前报错并列出可用名字。
 
 - 图标只在列出 `itemicon` 时导出，此时不看 `noImages`。
 - 配方物品扫描（约 2～3 分钟）只在列出 `itemicon` 或 `advitempanel` 时运行，其他任务不需要它。

@@ -21,7 +21,7 @@ public final class EarlyMixinPlugin implements IFMLLoadingPlugin, IEarlyMixinLoa
 
     @Override
     public List<String> getMixins(Set<String> loadedCoreMods) {
-        return java.util.Arrays.asList("MinecraftSystemTimeMixin", "EntitySeedMixin");
+        return java.util.Arrays.asList("MinecraftSystemTimeMixin", "EntitySeedMixin", "GuiBackgroundMixin");
     }
 
     @Override

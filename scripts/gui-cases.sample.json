@@ -1,0 +1,33 @@
+{
+  "cases": [
+    { "id": "gt-electrolyzer", "steps": [["place", "gregtech:gt.blockmachines", 371], ["useOnBlock", 2], ["capture", "main"]] },
+    { "id": "gt-blast-furnace", "steps": [["place", "gregtech:gt.blockmachines", 1000], ["useOnBlock", 2], ["capture", "unformed"]] },
+    { "id": "furnace", "steps": [["place", "minecraft:furnace"], ["useOnBlock", 2], ["capture", "main"]] },
+    { "id": "ic2-macerator", "steps": [["place", "IC2:blockMachine", 3], ["useOnBlock", 2], ["capture", "main"]] },
+    { "id": "forestry-carpenter", "steps": [["place", "Forestry:factory", 1], ["useOnBlock", 2], ["capture", "main"]] },
+    { "id": "ae2-drive", "steps": [
+      ["place", "appliedenergistics2:tile.BlockDrive"], ["useOnBlock", 2], ["capture", "main"],
+      ["clickButton", "GuiTabButton"], ["capture", "priority"]
+    ] },
+    { "id": "ae2-terminal-part", "steps": [
+      ["place", "appliedenergistics2:item.ItemMultiPart", 16],
+      ["hold", "appliedenergistics2:item.ItemMultiPart", 380], ["useOnBlock", 2, 0.375],
+      ["emptyHand"], ["useOnBlock", 2], ["capture", "main"]
+    ] },
+    { "id": "ae2-network-tool", "steps": [
+      ["place", "appliedenergistics2:tile.BlockDrive"],
+      ["hold", "appliedenergistics2:item.ToolNetworkTool"], ["useOnBlock", 2], ["capture", "on-network-block"],
+      ["close"], ["useAir"], ["capture", "in-air"]
+    ] },
+    { "id": "gt-toolbox", "steps": [
+      ["hold", "gregtech:gt.Item_Toolbox"], ["inv", 9, "gregtech:gt.metatool.01", 16],
+      ["useAir"], ["capture", "inventory"],
+      ["shiftClickItem", "gregtech:gt.metatool.01", 16], ["capture", "inventory-with-tool"],
+      ["close"], ["sneak", true], ["pick"], ["capture", "tool-wheel"]
+    ] },
+    { "id": "gt-vajra", "steps": [["hold", "gregtech:gt.Tool_Vajra"], ["sneak", true], ["useAir"], ["capture", "settings"]] },
+    { "id": "gt-mech-armor", "steps": [["armor", "gregtech:itemChestplateMech"], ["key", "key.gt.open_radial_menu"], ["capture", "wheel"]] },
+    { "id": "baubles", "steps": [["inventory"], ["capture", "player"], ["clickButton", "GuiBaublesButton"], ["capture", "baubles"]] },
+    { "id": "villager", "steps": [["spawn", "Villager"], ["useEntity"], ["capture", "trade"]] }
+  ]
+}

@@ -44,6 +44,7 @@ final class ExportOptions {
             "achievements",
             "books",
             "ocapi",
+            "guis",
             "entities",
             "bees",
             "entityimages"));
