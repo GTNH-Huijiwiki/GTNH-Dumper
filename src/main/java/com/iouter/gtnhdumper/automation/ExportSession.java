@@ -57,6 +57,7 @@ import com.iouter.gtnhdumper.common.utils.IconRenderClock;
 import com.iouter.gtnhdumper.common.utils.ModFilter;
 import com.iouter.gtnhdumper.common.utils.RecipeCoverage;
 import com.iouter.gtnhdumper.common.utils.RecipeItemVariants;
+import com.iouter.gtnhdumper.common.utils.gui.GuiSampleExport;
 
 import codechicken.nei.ItemList;
 import codechicken.nei.recipe.GuiUsageRecipe;
@@ -109,6 +110,8 @@ public final class ExportSession {
     /** The task waiting for the server thread, with its job; null while no such task runs. */
     private ExportTask serverExport;
     private FutureTask<Void> serverResult;
+    private volatile GuiSampleExport guis;
+    private ExportTask guiTask;
     private long taskStarted;
     private long nextServerReport;
     private int errorsBefore;
@@ -378,6 +381,7 @@ public final class ExportSession {
     /** Server-side cheat book use preserves Thaumcraft's normal research completion behavior. */
     @SubscribeEvent
     public void serverTick(TickEvent.ServerTickEvent event) {
+        if (guis != null && event.phase == TickEvent.Phase.END) guis.serverTick();
         FutureTask<Void> job = serverJob;
         if (job != null && event.phase == TickEvent.Phase.END) {
             serverJob = null;
@@ -425,6 +429,7 @@ public final class ExportSession {
 
     @SubscribeEvent
     public void clientTick(TickEvent.ClientTickEvent event) {
+        if (event.phase == TickEvent.Phase.START && guis != null) guis.discardInput();
         if (event.phase != TickEvent.Phase.END || finished) return;
         Minecraft mc = Minecraft.getMinecraft();
         try {
@@ -472,7 +477,7 @@ public final class ExportSession {
             }
             if (mc.theWorld == null || mc.thePlayer == null) return;
             // Closing the cheat-book GUI also keeps the integrated server ticking while readiness is checked.
-            if (mc.currentScreen != null) mc.displayGuiScreen(null);
+            if (guis == null && mc.currentScreen != null) mc.displayGuiScreen(null);
             if (!prepared) return;
             // Research is registered during mod loading; its export is independent of NEI and player unlocks.
             if (!options.researchOnly && (!ItemList.loadFinished || GuiUsageRecipe.usagehandlers.isEmpty())) return;
@@ -489,6 +494,10 @@ public final class ExportSession {
                     options.researchOnly ? "World prepared; research registry is ready"
                         : "World prepared; NEI and research are ready");
             }
+            if (guis != null) {
+                tickGuis(mc);
+                return;
+            }
             if (serverExport != null) {
                 pollServerTask(mc);
                 return;
@@ -500,6 +509,12 @@ public final class ExportSession {
                 errorsBefore = loggedErrors.get();
                 taskStarted = System.nanoTime();
                 exporting = true;
+                if (task.name.equals("guis")) {
+                    // Spans many ticks: screens open only after the server has answered.
+                    guiTask = task;
+                    guis = new GuiSampleExport(output);
+                    return;
+                }
                 if (task.onServerThread) {
                     // The client must keep ticking: a paused integrated server only resumes once the client has
                     // closed the pause screen, so waiting here for the server thread would deadlock.
@@ -534,6 +549,21 @@ public final class ExportSession {
                 GTNHDumper.LOG.error("Could not write export failure status", writeError);
             }
             finish(mc);
+        }
+    }
+
+    private void tickGuis(Minecraft mc) {
+        Throwable failure = null;
+        try {
+            if (!guis.tick(mc)) return;
+        } catch (Exception | LinkageError error) {
+            failure = error;
+        }
+        guis = null;
+        try {
+            endTask(guiTask, failure);
+        } catch (Exception error) {
+            throw new IllegalStateException(error);
         }
     }
 
@@ -798,6 +828,7 @@ public final class ExportSession {
             if (filter.isActive()) skipped.put("ocapi", "Components belong to the whole pack");
             else tasks.add(new ExportTask("ocapi", this::writeOcApi, true));
         }
+        if (options.tasks.contains("guis")) tasks.add(new ExportTask("guis", () -> {}));
         if (filter.isActive()) skipped.put("entities", "Entities belong to the whole pack");
         else tasks.add(
             new ExportTask(
