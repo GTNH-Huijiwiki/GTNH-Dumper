@@ -4,9 +4,7 @@ import java.awt.Rectangle;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.IOException;
-import java.io.InputStream;
 import java.lang.reflect.Method;
-import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -24,10 +22,6 @@ import com.cleanroommc.modularui.api.IMuiScreen;
 import com.cleanroommc.modularui.api.drawable.IDrawable;
 import com.cleanroommc.modularui.api.widget.IWidget;
 import com.cleanroommc.modularui.api.widget.Interactable;
-import com.cleanroommc.modularui.drawable.DrawableStack;
-import com.cleanroommc.modularui.drawable.DynamicDrawable;
-import com.cleanroommc.modularui.drawable.Icon;
-import com.cleanroommc.modularui.drawable.UITexture;
 import com.cleanroommc.modularui.screen.ModularPanel;
 import com.cleanroommc.modularui.widget.Widget;
 import com.cleanroommc.modularui.widgets.AbstractCycleButtonWidget;
@@ -77,6 +71,9 @@ final class GuiStates {
     private final List<State> states = new ArrayList<>();
     private Map<String, Object> entry;
     private ModularPanel opened;
+    /** Whether the current button has opened a panel once, and whether its second click is still to come. */
+    private boolean reopening;
+    private boolean clickDue;
     private int index;
     private int clicks;
     private int wait;
@@ -124,14 +121,23 @@ final class GuiStates {
         if (opened != null) {
             opened.closeIfOpen();
             opened = null;
-            done();
+            // A warning shown only once stands in for the first click, so every such button gets a second one.
+            if (reopening) {
+                done();
+            } else {
+                reopening = true;
+                clickDue = true;
+            }
             wait = SYNC_TICKS;
             return false;
         }
         Widget<?> button = buttons.get(index);
         try {
             if (entry == null) start(button);
-            else step(button);
+            else if (clickDue) {
+                clickDue = false;
+                click(button);
+            } else step(button);
         } catch (RuntimeException | LinkageError error) {
             GTNHDumper.LOG.warn("GUI {} button {} failed", prefix, index, error);
             if (entry == null) entry = new LinkedHashMap<>();
@@ -171,7 +177,10 @@ final class GuiStates {
             .getPanelManager()
             .getOpenPanels()) {
             if (!panels.contains(panel)) {
-                entry.put("opens", panel.getName());
+                if (!entry.containsKey("opens")) {
+                    entry.put("opens", panel.getName());
+                    entry.put("controls", GuiButtons.read(panel, directory));
+                }
                 opened = panel;
                 wait = SYNC_TICKS;
                 return;
@@ -179,7 +188,7 @@ final class GuiStates {
         }
         GuiCapture.Image image = GuiCapture.capture(screen);
         Rectangle area = image == null ? null : area(button, image);
-        if (area == null || !button.isValid()) {
+        if (area == null || !button.isValid() || !button.isEnabled()) {
             entry.put("returns", false);
             done();
             return;
@@ -224,6 +233,8 @@ final class GuiStates {
         found.add(entry);
         states.clear();
         entry = null;
+        reopening = false;
+        clickDue = false;
         index++;
     }
 
@@ -241,7 +252,7 @@ final class GuiStates {
             if (each != null && state < each.length && each[state] != null) overlay = each[state];
         }
         List<String> names = new ArrayList<>();
-        name(overlay, names);
+        GuiButtons.name(overlay, names, directory);
         return names;
     }
 
@@ -252,56 +263,6 @@ final class GuiStates {
             return (Integer) method.invoke(button);
         } catch (ReflectiveOperationException error) {
             throw new IllegalStateException("Could not read the state of a button", error);
-        }
-    }
-
-    private void name(IDrawable drawable, List<String> names) {
-        if (drawable == null) return;
-        if (drawable instanceof UITexture texture) {
-            String name = texture.location.toString();
-            if (texture.u0 != 0 || texture.v0 != 0 || texture.u1 != 1 || texture.v1 != 1) {
-                name += "#" + texture.u0 + "," + texture.v0 + "," + texture.u1 + "," + texture.v1;
-            }
-            names.add(name);
-            save(texture, name);
-        } else if (drawable instanceof Icon icon) {
-            name(icon.getWrappedDrawable(), names);
-        } else if (drawable instanceof DrawableStack stack) {
-            for (IDrawable child : stack.getDrawables()) name(child, names);
-        } else if (drawable instanceof DynamicDrawable dynamic) {
-            name(
-                dynamic.getSupplier()
-                    .get(),
-                names);
-        } else {
-            names.add(
-                "?" + drawable.getClass()
-                    .getName());
-        }
-    }
-
-    /** Writes the texture as the game's resources hold it, once, under textures/&lt;mod&gt;/&lt;path&gt;. */
-    private void save(UITexture texture, String name) {
-        File file = new File(directory, "textures/" + name.replace(':', '/') + (name.indexOf('#') < 0 ? "" : ".png"));
-        if (file.isFile()) return;
-        try (InputStream input = Minecraft.getMinecraft()
-            .getResourceManager()
-            .getResource(texture.location)
-            .getInputStream()) {
-            BufferedImage image = ImageIO.read(input);
-            int x = Math.round(texture.u0 * image.getWidth());
-            int y = Math.round(texture.v0 * image.getHeight());
-            image = image.getSubimage(
-                x,
-                y,
-                Math.round(texture.u1 * image.getWidth()) - x,
-                Math.round(texture.v1 * image.getHeight()) - y);
-            Files.createDirectories(
-                file.getParentFile()
-                    .toPath());
-            ImageIO.write(image, "png", file);
-        } catch (IOException error) {
-            throw new IllegalStateException("Could not save the texture " + name, error);
         }
     }
 

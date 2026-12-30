@@ -16,6 +16,7 @@ import javax.imageio.ImageIO;
 import net.minecraft.block.Block;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiButton;
+import net.minecraft.client.gui.GuiGameOver;
 import net.minecraft.client.gui.GuiIngameMenu;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.gui.ScaledResolution;
@@ -153,6 +154,7 @@ public final class GuiSampleExport {
         if (!started) start(mc);
         if (mc.displayWidth != WIDTH || mc.displayHeight != HEIGHT) resize(mc, WIDTH, HEIGHT);
         mc.gameSettings.pauseOnLostFocus = false;
+        if (mc.currentScreen instanceof GuiGameOver) throw new IllegalStateException("The player died");
         if (sneaking) sneak(mc, true);
         // Give up the mouse so that moving it cannot turn the player or click during the run.
         if (mc.inGameHasFocus) mc.setIngameNotInFocus();
@@ -350,6 +352,21 @@ public final class GuiSampleExport {
             player.closeScreen();
             player.setSneaking(false);
             player.setGameType(WorldSettings.GameType.SURVIVAL);
+            // A run lasts for hours: keep monsters and weather from killing the player, after which every picture
+            // would be of the death screen.
+            player.capabilities.disableDamage = true;
+            player.sendPlayerAbilities();
+            world.getWorldInfo()
+                .setRaining(false);
+            world.getWorldInfo()
+                .setThundering(false);
+            world.getWorldInfo()
+                .setRainTime(Integer.MAX_VALUE / 2);
+            world.getWorldInfo()
+                .setThunderTime(Integer.MAX_VALUE / 2);
+            for (Object entity : new ArrayList<Object>(world.loadedEntityList)) {
+                if (entity instanceof EntityLiving living) living.setDead();
+            }
             clear(player.inventory.mainInventory);
             clear(player.inventory.armorInventory);
             for (int dx = -3; dx <= 3; dx++) for (int dz = -3; dz <= 3; dz++)
@@ -751,6 +768,7 @@ public final class GuiSampleExport {
         }
         result.put("buttons", buttons);
         result.put("tooltips", GuiTooltips.read(screen, scale, image.crop));
+        result.put("controls", GuiButtons.read(screen, directory));
     }
 
     private static List<GuiButton> buttons(GuiScreen screen) {
