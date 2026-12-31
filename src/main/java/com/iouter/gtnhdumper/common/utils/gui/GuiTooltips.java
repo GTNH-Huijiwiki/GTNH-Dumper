@@ -46,6 +46,13 @@ final class GuiTooltips {
         return found;
     }
 
+    /** The tooltips of one panel. Positions and sizes are pixels of the saved image. */
+    static List<Map<String, Object>> read(ModularPanel panel, int scale, Rectangle crop) {
+        List<Map<String, Object>> found = new ArrayList<>();
+        walk(panel, scale, crop, found);
+        return found;
+    }
+
     private static void walk(IWidget widget, int scale, Rectangle crop, List<Map<String, Object>> found) {
         if (!widget.isEnabled()) return;
         if (widget instanceof com.cleanroommc.modularui.widget.Widget<?>own) {

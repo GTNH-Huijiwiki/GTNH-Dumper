@@ -34,7 +34,7 @@ public final class GuiCapture {
         /** Position of the cropped image inside the scaled screen, in screen pixels times scale. */
         public final Rectangle crop;
 
-        private Image(BufferedImage image, Rectangle crop) {
+        Image(BufferedImage image, Rectangle crop) {
             this.image = image;
             this.crop = crop;
         }

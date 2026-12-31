@@ -5,9 +5,13 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 
 import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraft.util.EnumChatFormatting;
+import net.minecraftforge.common.util.ForgeDirection;
+import net.minecraftforge.oredict.OreDictionary;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -15,7 +19,10 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import com.iouter.gtnhdumper.GTNHDumper;
 
+import cpw.mods.fml.common.registry.GameRegistry;
 import gregtech.api.GregTechAPI;
+import gregtech.api.covers.CoverRegistry;
+import gregtech.api.enums.GTValues;
 import gregtech.api.interfaces.metatileentity.IMetaTileEntity;
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import gregtech.api.metatileentity.MetaPipeEntity;
@@ -26,6 +33,7 @@ import gregtech.api.metatileentity.implementations.MTEHatchMaintenance;
 import gregtech.api.metatileentity.implementations.MTEHatchMultiInput;
 import gregtech.api.metatileentity.implementations.MTEMultiBlockBase;
 import gregtech.api.metatileentity.implementations.MTETieredMachineBlock;
+import gregtech.api.objects.GTItemStack;
 import gregtech.common.tileentities.boilers.MTEBoiler;
 import gregtech.common.tileentities.machines.MTEHatchCraftingInputME;
 import gregtech.common.tileentities.machines.MTEHatchInputBusME;
@@ -35,19 +43,24 @@ import gtPlusPlus.xmod.gregtech.api.metatileentity.implementations.base.MTEHatch
 import gtPlusPlus.xmod.gregtech.common.tileentities.machines.multi.storage.MTEPowerSubStation;
 import kekztech.common.tileentities.MTELapotronicSuperCapacitor;
 import tectech.thing.metaTileEntity.multi.godforge.MTEBaseModule;
+import tectech.thing.metaTileEntity.multi.godforge.MTEForgeOfGods;
+import tectech.thing.metaTileEntity.multi.godforge.upgrade.ForgeOfGodsUpgrade;
 
 /**
  * One case per GregTech machine item: place it and right click it. Options are {@code from} and {@code to} (machine
  * ids), {@code metas} (only these ids), {@code states} (also step every button through its states), {@code stride}
- * (take every n-th, for a sample run), {@code skip} (ids), {@code settle} (ticks) and {@code basicTiersOnly} (of
- * each single block machine, only the steam and the electric version of the lowest tier, and one of each higher
- * tier that has another number of slots).
+ * (take every n-th, for a sample run), {@code skip} (ids), {@code settle} (ticks), {@code covers} (true for every
+ * cover with a screen, or a list of item ids with damage) and {@code basicTiersOnly} (of each single block machine,
+ * only the steam and the electric version of the lowest tier, and one of each higher tier that has another number of
+ * slots).
  */
 final class GuiMachineCases {
 
     private static final String BLOCK = "gregtech:gt.blockmachines";
     /** Lets the controller finish being placed before its state is set. */
     private static final int PLACED_TICKS = 10;
+    /** The basic electrolyzer, which holds both items and fluids, for covers to sit on. */
+    private static final int COVER_HOST = 371;
 
     private GuiMachineCases() {}
 
@@ -109,6 +122,66 @@ final class GuiMachineCases {
             entry.add("steps", steps);
             cases.add(entry);
         }
+        if (options.has("covers")) covers(cases, options.get("covers"), number(options, "settle", 12), states);
+    }
+
+    /** One case for every cover with a screen when {@code wanted} is true, else for the covers it lists. */
+    private static void covers(JsonArray cases, JsonElement wanted, int settle, boolean states) {
+        Set<String> only = new HashSet<>();
+        if (wanted.isJsonArray()) {
+            for (JsonElement name : wanted.getAsJsonArray()) only.add(name.getAsString());
+        } else if (!wanted.getAsBoolean()) return;
+        Map<?, ?> registered = (Map<?, ?>) get(null, CoverRegistry.class, "covers");
+        // By voltage then id, as the registry keeps no order and the lowest tier of a cover stands for the others.
+        Map<String, JsonObject> found = new TreeMap<>();
+        for (Object entry : registered.keySet()) {
+            GTItemStack key = (GTItemStack) entry;
+            if (key.mItem == null) continue;
+            int meta = key.mMetaData == OreDictionary.WILDCARD_VALUE ? 0 : key.mMetaData;
+            String item = String.valueOf(GameRegistry.findUniqueIdentifierFor(key.mItem));
+            if (!only.isEmpty() && !only.contains(item + ":" + meta)) continue;
+            int voltage;
+            try {
+                ItemStack stack = new ItemStack(key.mItem, 1, meta);
+                if (!CoverRegistry.buildCover(stack, ForgeDirection.UP, null)
+                    .hasCoverGUI()) continue;
+                voltage = voltage(stack.getDisplayName());
+            } catch (RuntimeException | LinkageError error) {
+                GTNHDumper.LOG.warn("Could not ask the cover {}:{} for a screen", item, meta, error);
+                continue;
+            }
+            found.put(String.format("%02d:%s:%05d", voltage + 1, item, meta), cover(item, meta, settle, states));
+        }
+        GTNHDumper.LOG.info("GUI covers with a screen: {} of {}", found.size(), registered.size());
+        for (JsonObject entry : found.values()) cases.add(entry);
+    }
+
+    /** The voltage a name ends with, such as 1 for "(LV)", or -1. Item ids do not follow the tiers. */
+    private static int voltage(String name) {
+        String plain = EnumChatFormatting.getTextWithoutFormattingCodes(name);
+        for (int tier = 0; tier < GTValues.VN.length; tier++) {
+            String voltage = GTValues.VN[tier];
+            if (plain.endsWith("(" + voltage + ")") || plain.endsWith("（" + voltage + "）")) return tier;
+        }
+        return -1;
+    }
+
+    /** Attaches the cover to a machine and opens its screen as a shift right click with an empty hand does. */
+    private static JsonObject cover(String item, int meta, int settle, boolean states) {
+        JsonObject entry = new JsonObject();
+        entry.addProperty("id", "cover-" + item.replace(':', '_') + "-" + meta);
+        entry.addProperty("fast", true);
+        entry.addProperty("settle", settle);
+        JsonArray steps = new JsonArray();
+        steps.add(step("place", BLOCK, COVER_HOST));
+        steps.add(step("wait", PLACED_TICKS));
+        steps.add(step("cover", item, meta));
+        steps.add(step("wait", PLACED_TICKS));
+        steps.add(step("openCover"));
+        steps.add(step("capture", "main"));
+        if (states) steps.add(step("states"));
+        entry.add("steps", steps);
+        return entry;
     }
 
     /**
@@ -216,6 +289,7 @@ final class GuiMachineCases {
             ((int[]) get(capacitor, MTELapotronicSuperCapacitor.class, "capacitors"))[4] = 1;
             capacitor.setCanRebalance(true);
         }
+        unlockForgeButtons(machine);
         // The substation shows its charge as a share of its capacity, which is not a number without any cells.
         if (machine instanceof MTEPowerSubStation) set(machine, MTEPowerSubStation.class, "mBatteryCapacity", 1L);
     }
@@ -228,11 +302,19 @@ final class GuiMachineCases {
         if (!(tile instanceof IGregTechTileEntity base)
             || !(base.getMetaTileEntity() instanceof MTEMultiBlockBase machine)) return;
         if (!base.isAllowedToWork()) base.enableWorking();
+        unlockForgeButtons(machine);
         // The vending machine's screen takes an inactive controller for an incomplete one.
         if ("MTEVendingMachine".equals(
             machine.getClass()
                 .getSimpleName()))
             base.setActive(true);
+    }
+
+    /** The Forge of the Gods shows its shard ejection button only with the last upgrade, on whichever side reads it. */
+    private static void unlockForgeButtons(MTEMultiBlockBase machine) {
+        if (machine instanceof MTEForgeOfGods forge) forge.getData()
+            .getUpgrades()
+            .unlockUpgrade(ForgeOfGodsUpgrade.END);
     }
 
     private static Object get(Object target, Class<?> owner, String name) {

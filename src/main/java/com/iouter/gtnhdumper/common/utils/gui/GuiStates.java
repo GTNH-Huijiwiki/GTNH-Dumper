@@ -7,9 +7,11 @@ import java.io.IOException;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import javax.imageio.ImageIO;
 
@@ -29,6 +31,7 @@ import com.cleanroommc.modularui.widgets.ButtonWidget;
 import com.iouter.gtnhdumper.GTNHDumper;
 
 import cpw.mods.fml.relauncher.ReflectionHelper;
+import gregtech.common.modularui2.widget.CoverTickRateButton;
 
 /**
  * Steps every button of a ModularUI 2 screen through its states, recording the tooltip and the picture of each. A
@@ -40,6 +43,8 @@ final class GuiStates {
     /** Ticks for a click to reach the server and its values to come back. */
     private static final int SYNC_TICKS = 8;
     private static final int CLICK_LIMIT = 32;
+    /** The button that opens a panel to the right mouse button and does something else to the left one. */
+    private static final String RIGHT_CLICK_OPENS = "GT5U.DTPF.convergencebutton";
 
     private static final class State {
 
@@ -65,6 +70,8 @@ final class GuiStates {
     private final GuiScreen screen;
     private final int scale;
     private final List<Widget<?>> buttons = new ArrayList<>();
+    /** Places in {@code buttons} that are clicked with the right mouse button. */
+    private final Set<Integer> rightClicks = new HashSet<>();
     private final List<ModularPanel> panels = new ArrayList<>();
     private final List<Map<String, Object>> found = new ArrayList<>();
 
@@ -119,6 +126,8 @@ final class GuiStates {
             return true;
         }
         if (opened != null) {
+            // Read once the panel has had time to get its values.
+            if (!entry.containsKey("panel")) capture();
             opened.closeIfOpen();
             opened = null;
             // A warning shown only once stands in for the first click, so every such button gets a second one.
@@ -167,9 +176,30 @@ final class GuiStates {
         entry.put("y", button.getArea().y * scale - image.crop.y);
         entry.put("width", button.getArea().width * scale);
         entry.put("height", button.getArea().height * scale);
+        if (rightClicks.contains(index)) entry.put("click", "right");
         states.add(state(button, image, area));
         clicks = 0;
         click(button);
+    }
+
+    private void capture() {
+        try {
+            entry.put(
+                "panel",
+                GuiPanels.read(
+                    screen,
+                    new ArrayList<>(
+                        ((IMuiScreen) screen).getScreen()
+                            .getPanelManager()
+                            .getOpenPanels()),
+                    opened,
+                    scale,
+                    directory,
+                    prefix + "-b" + index + "-panel.png"));
+        } catch (IOException | RuntimeException | LinkageError error) {
+            GTNHDumper.LOG.warn("GUI {} panel of button {} failed", prefix, index, error);
+            entry.put("panel", error.toString());
+        }
     }
 
     private void step(Widget<?> button) {
@@ -185,6 +215,11 @@ final class GuiStates {
                 wait = SYNC_TICKS;
                 return;
             }
+        }
+        // The right button is only used to open a panel, not to step through states.
+        if (rightClicks.contains(index)) {
+            done();
+            return;
         }
         GuiCapture.Image image = GuiCapture.capture(screen);
         Rectangle area = image == null ? null : area(button, image);
@@ -209,7 +244,8 @@ final class GuiStates {
 
     private void click(Widget<?> button) {
         Interactable target = (Interactable) button;
-        if (target.onMousePressed(0) == Interactable.Result.IGNORE) target.onMouseTapped(0);
+        int mouse = rightClicks.contains(index) ? 1 : 0;
+        if (target.onMousePressed(mouse) == Interactable.Result.IGNORE) target.onMouseTapped(mouse);
         clicks++;
         wait = SYNC_TICKS;
     }
@@ -280,12 +316,18 @@ final class GuiStates {
     private void collect(IWidget widget) {
         if (!widget.isEnabled()) return;
         if ((widget instanceof ButtonWidget<?> || widget instanceof AbstractCycleButtonWidget<?>)
-            && widget instanceof Widget<?>button) {
+            && widget instanceof Widget<?>button
+            // Every cover has it, and it goes through dozens of intervals.
+            && !(widget instanceof CoverTickRateButton)) {
             List<String> lines = GuiTooltips.lines(button);
             // Rechecking the structure would undo the stand-in state of a multiblock.
             if (!lines.isEmpty()
                 && !lines.contains(StatCollector.translateToLocal("GT5U.gui.button.structure_update"))) {
                 buttons.add(button);
+                if (lines.contains(StatCollector.translateToLocal(RIGHT_CLICK_OPENS))) {
+                    rightClicks.add(buttons.size());
+                    buttons.add(button);
+                }
             }
         }
         for (IWidget child : widget.getChildren()) collect(child);

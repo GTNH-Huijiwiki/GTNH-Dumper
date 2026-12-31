@@ -7,6 +7,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -43,6 +44,7 @@ import net.minecraft.world.WorldServer;
 import net.minecraft.world.WorldSettings;
 import net.minecraftforge.client.event.GuiOpenEvent;
 import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.common.util.ForgeDirection;
 
 import org.lwjgl.input.Keyboard;
 import org.lwjgl.input.Mouse;
@@ -60,6 +62,8 @@ import codechicken.nei.NEIClientConfig;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.common.registry.GameRegistry;
 import cpw.mods.fml.relauncher.ReflectionHelper;
+import gregtech.api.covers.CoverRegistry;
+import gregtech.api.interfaces.tileentity.ICoverable;
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 
 /**
@@ -88,6 +92,8 @@ public final class GuiSampleExport {
 
     private boolean started;
     private GuiStates states;
+    /** The first cover seen with each layout of its class: its case and its item. */
+    private final Map<String, String[]> coverShapes = new HashMap<>();
     private boolean pauseReported;
     /** Key presses and clicks thrown away so far. */
     private int discarded;
@@ -455,6 +461,33 @@ public final class GuiSampleExport {
                 next();
                 break;
             }
+            case "cover": {
+                ItemStack stack = stack(step, 1);
+                current().addProperty(
+                    "coverClass",
+                    CoverRegistry.buildCover(stack, ForgeDirection.UP, null)
+                        .getClass()
+                        .getName());
+                current().addProperty(
+                    "coverKey",
+                    GameRegistry.findUniqueIdentifierFor(stack.getItem()) + ":" + stack.getItemDamage());
+                current().addProperty("coverName", stack.getDisplayName());
+                server((player, world) -> {
+                    ICoverable host = coverHost(world);
+                    host.attachCover(CoverRegistry.buildCover(stack, ForgeDirection.UP, host));
+                });
+                next();
+                break;
+            }
+            case "openCover":
+                server((player, world) -> {
+                    if (!coverHost(world).getCoverAtSide(ForgeDirection.UP)
+                        .onCoverShiftRightClick(player)) {
+                        throw new IllegalStateException("The cover has no screen");
+                    }
+                });
+                next();
+                break;
             case "useOnBlock": {
                 if (fast() && !machineArrived(mc)) break;
                 int side = step.get(1)
@@ -635,6 +668,17 @@ public final class GuiSampleExport {
             if (++settle < (current().has("settle") ? current().get("settle")
                 .getAsInt() : SETTLE)) return;
             GuiScreen screen = mc.currentScreen;
+            String same = sameCover(screen);
+            if (same != null) {
+                Map<String, Object> result = record(label, "same", null);
+                result.put("same", same);
+                append(result);
+                screenWait = 0;
+                settle = 0;
+                stepIndex = steps().size();
+                closeScreen(mc);
+                return;
+            }
             GuiCapture.Image image = GuiCapture.capture(screen);
             if (image == null) {
                 record(label, "nothing drawn", null);
@@ -650,6 +694,21 @@ public final class GuiSampleExport {
         settle = 0;
         append(results.get(results.size() - 1));
         next();
+    }
+
+    /**
+     * The item of an earlier cover of the same class whose screen is laid out like this one, such as a lower tier, or
+     * null.
+     */
+    private String sameCover(GuiScreen screen) {
+        JsonObject entry = current();
+        if (!entry.has("coverKey")) return null;
+        String[] first = coverShapes.putIfAbsent(
+            entry.get("coverClass")
+                .getAsString() + GuiPanels.shape(screen),
+            new String[] { id(), entry.get("coverKey")
+                .getAsString() });
+        return first == null || first[0].equals(id()) ? null : first[1];
     }
 
     /** Some machines, TecTech hatches among them, open their screen to a screwdriver only. */
@@ -680,8 +739,29 @@ public final class GuiSampleExport {
         return true;
     }
 
+    private ICoverable coverHost(WorldServer world) {
+        TileEntity tile = world.getTileEntity(targetX(), ground + 1, targetZ());
+        if (tile instanceof ICoverable host) return host;
+        throw new IllegalStateException("Nothing to put a cover on");
+    }
+
     private void identify(Map<String, Object> result) {
         JsonObject entry = current();
+        if (entry.has("coverKey")) {
+            result.put(
+                "key",
+                entry.get("coverKey")
+                    .getAsString());
+            result.put(
+                "name",
+                entry.get("coverName")
+                    .getAsString());
+            result.put("type", "cover");
+            result.put(
+                "coverClass",
+                entry.get("coverClass")
+                    .getAsString());
+        }
         if (!entry.has("meta")) return;
         int meta = entry.get("meta")
             .getAsInt();
