@@ -264,7 +264,12 @@ final class GuiPanels {
         };
     }
 
-    private static void resize(Minecraft mc, GuiScreen screen) {
+    /**
+     * Lays the whole screen out again. A widget enabled after the screen opened, such as the shard ejection button of
+     * the Forge of the Gods, is drawn in its place but keeps its old absolute position, which tooltips are read from,
+     * until then.
+     */
+    static void resize(Minecraft mc, GuiScreen screen) {
         ScaledResolution size = new ScaledResolution(mc, mc.displayWidth, mc.displayHeight);
         screen.setWorldAndResolution(mc, size.getScaledWidth(), size.getScaledHeight());
     }

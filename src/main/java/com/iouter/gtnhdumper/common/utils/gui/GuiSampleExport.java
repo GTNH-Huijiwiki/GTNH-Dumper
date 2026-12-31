@@ -50,6 +50,7 @@ import org.lwjgl.input.Keyboard;
 import org.lwjgl.input.Mouse;
 import org.lwjgl.opengl.Display;
 
+import com.cleanroommc.modularui.api.IMuiScreen;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
@@ -668,6 +669,7 @@ public final class GuiSampleExport {
             if (++settle < (current().has("settle") ? current().get("settle")
                 .getAsInt() : SETTLE)) return;
             GuiScreen screen = mc.currentScreen;
+            if (screen instanceof IMuiScreen) GuiPanels.resize(mc, screen);
             String same = sameCover(screen);
             if (same != null) {
                 Map<String, Object> result = record(label, "same", null);
